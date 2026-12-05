@@ -23,7 +23,7 @@
 
 ## 这是什么
 
-一个 [DeepSeek Harness](https://github.com/deepseek-ai)（dsh）插件。
+一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）插件。
 
 你派给 agent 一个任务，少则几分钟多则半小时。这段时间你干嘛？切出去刷手机？还是盯着干巴巴的转圈？
 
@@ -61,7 +61,16 @@ Whale Voyage 在对话区养了一只小鲸鱼。agent 在干活的时候，它�
 
 ## 安装
 
-前置：你已经装好了 dsh，并且有 pnpm（`dsh plugin` 会把参数转发给 pnpm；没有的话先执行 `corepack enable && corepack prepare pnpm@latest --activate`）。
+已安装 DSH 和 pnpm 的用户，可以直接安装 GitHub 发布页里的预构建插件。复制下面整行，安装后重启 DSH Web。已验证 DSH 0.2.2-rc.5 的 `web` profile。
+
+```bash
+dsh plugin --profile web add https://github.com/wzysbkzsd/dsh-whale-voyage/releases/download/v0.0.1/dsh-whale-voyage-0.0.1.tgz
+```
+
+也可以从 [发布页](https://github.com/wzysbkzsd/dsh-whale-voyage/releases/latest) 下载 `.tgz`，把同一条命令中的网址换成本地文件的绝对路径。请使用本仓库的发行包，npm 上有一个同名的独立项目。
+
+<details>
+<summary>从源码安装</summary>
 
 ```bash
 # 克隆本项目
@@ -78,7 +87,7 @@ dsh plugin --profile web link .
 
 然后重启 dsh，对话区右下角应该就能看到海面和鲸鱼了。
 
-上面三步已在干净目录实测通过：`npm install` → `npm run build`（含自查与两套 tsc）→ 63/63 测试 → 链接进全新的 `DSH_HOME` 后 `/whale-voyage` 返回 200、事件流持续输出 `state` 快照。
+</details>
 
 起不来、端口被占、模型报 `MISSING_CREDENTIAL`？先跑一遍只读体检（检查 Node 版本、profile、凭据、插件软链、端口、权限模式）：
 
