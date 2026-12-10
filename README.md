@@ -61,13 +61,13 @@ Whale Voyage 在对话区养了一只小鲸鱼。agent 在干活的时候，它�
 
 ## 安装
 
-已安装 DSH 和 pnpm 的用户，可以直接安装 GitHub 发布页里的预构建插件。复制下面整行，安装后重启 DSH Web。已验证 DSH 0.2.2-rc.5 的 `web` profile。
+推荐使用带 Web 访问校验的 **v0.0.2**，并在安装后重启 DSH Web。已验证 DSH 0.2.2-rc.5 的 `web` profile；在此版本中，鲸鱼页面与航行状态仅对登录后的宿主所有者开放。
+
+请从 [GitHub 发布页](https://github.com/wzysbkzsd/dsh-whale-voyage/releases) 下载对应版本的 `.tgz`，不要安装旧版 v0.0.1。若 v0.0.2 安装包尚未发布，可以先按下方步骤从源码安装。npm 上有一个同名的独立项目，请勿混装。
 
 ```bash
-dsh plugin --profile web add https://github.com/wzysbkzsd/dsh-whale-voyage/releases/download/v0.0.1/dsh-whale-voyage-0.0.1.tgz
+dsh plugin --profile web add /path/to/dsh-whale-voyage-0.0.2.tgz
 ```
-
-也可以从 [发布页](https://github.com/wzysbkzsd/dsh-whale-voyage/releases/latest) 下载 `.tgz`，把同一条命令中的网址换成本地文件的绝对路径。请使用本仓库的发行包，npm 上有一个同名的独立项目。
 
 <details>
 <summary>从源码安装</summary>

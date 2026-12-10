@@ -5,8 +5,8 @@
  *   R1 只订阅 emit 类只读事件（agent/status、session/*、subagent/*、agent/error），
  *      不挂任何 waterfall / serial 钩子；
  *   R2 不注册工具、技能、提示词 —— 对模型零增量；
- *   R6 监听器内工作为常数时间（入队 + 状态机单步归约），异常一律吞掉（fail-open）；
- *   R7 环形缓冲封顶，历史时长数组封顶；
+ *   R6 监听器内工作为常数时间（状态机单步归约），异常一律吞掉（fail-open）；
+ *   R7 不保留原始事件队列，历史时长数组封顶；
  *   R4 页面经 webServer 命名路由提供（静态文件只读、路径穿越防护），不改宿主文件。
  *
  * 规则依据（docs/dsh-research.md 第 2 节）：仅命名导出，禁止 default export；
@@ -15,9 +15,10 @@
  * 路由面：
  *   GET /whale-voyage                 → web/index.html（游戏页）
  *   GET /whale-voyage/assets/<file>   → web/ 静态资源（只读白名单扩展名）
- *   GET /whale-voyage/events          → SSE（raw 事件 + state 快照）
+ *   GET /whale-voyage/events          → SSE（仅 state 快照，不发原始事件）
  *   GET /whale-voyage/events?demo=1   → SSE（演示回放：合成航次驱动同一状态机）
  */
+import type { ServerResponse } from 'node:http'
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, resolve } from 'node:path'
@@ -27,14 +28,13 @@ import { normalize, type RawQueuedEvent } from './voyage/normalize.js'
 import { buildDemoVoyage } from './voyage/demo.js'
 import { Store, loadState, readOrNull, storePath } from './voyage/store.js'
 import type { VoyageState } from './voyage/types.js'
+import { ownerRoute } from './web-admission.js'
 
 export const name = 'whale-voyage'
 
 /** 进程启动时刻，用作资源版本戳的兜底。 */
 const bootedAt = Date.now()
 
-/** 事件环容量（R7）：超出丢弃最旧，宁可漏记不可拖慢宿主。 */
-const RING_CAPACITY = 4096
 /** SSE 状态快照节流（毫秒）。 */
 const STATE_EMIT_INTERVAL_MS = 500
 /** 演示回放的步进间隔与循环间歇（毫秒）；间歇留足现看收尾战利品（相册/日志）的时间。 */
@@ -57,35 +57,6 @@ const ASSET_TYPES: Record<string, string> = {
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'web')
 
-/** 单条队列消息：事件名 + 会话归属 + 原始载荷。 */
-interface QueuedEvent {
-  readonly at: number
-  readonly event: string
-  readonly sessionId: string
-  readonly payload: unknown
-}
-
-/** 定长环形缓冲：监听器侧唯一工作（入队 O(1)，无分配扩容路径）。 */
-class Ring {
-  private readonly items: QueuedEvent[] = new Array(RING_CAPACITY)
-  private head = 0
-  private size = 0
-
-  push(item: QueuedEvent): void {
-    this.items[(this.head + this.size) % RING_CAPACITY] = item
-    if (this.size < RING_CAPACITY) this.size += 1
-    else this.head = (this.head + 1) % RING_CAPACITY
-  }
-
-  drain(): QueuedEvent[] {
-    const out: QueuedEvent[] = []
-    for (let i = 0; i < this.size; i += 1) out.push(this.items[(this.head + i) % RING_CAPACITY])
-    this.head = 0
-    this.size = 0
-    return out
-  }
-}
-
 /** fail-open 包装：任何监听器异常都不向宿主传播（R6）。 */
 function safe(fn: () => void): void {
   try {
@@ -107,7 +78,6 @@ function pickHeader(session: any): { origin?: 'subagent'; parentSession?: string
 }
 
 export function apply(ctx: any): void {
-  const ring = new Ring()
   // 状态权威：启动时从磁盘加载（冷启动对齐：活跃航次按未归结算），变更后防抖落盘
   const store = new Store(storePath())
   let state: VoyageState = loadState(readOrNull(storePath()))
@@ -115,7 +85,6 @@ export function apply(ctx: any): void {
 
   const ingest = (event: string, sessionId: string, payload: unknown, at: number = Date.now()): void => {
     safe(() => {
-      ring.push({ at, event, sessionId, payload })
       const raw: RawQueuedEvent = { at, event, sessionId, payload }
       const input = normalize(raw)
       if (input !== null) {
@@ -159,9 +128,13 @@ export function apply(ctx: any): void {
   }, { global: true })
 
   // ---- 页面与事件流（webServer 命名路由；无 webServer 的 profile 下静默跳过） ----
-  ctx.inject?.(['webServer'], (scope: any) => {
+  ctx.inject?.(['webServer', 'connection'], (scope: any) => {
+    // Do not register routes or inject the skin on an unsupported host.
+    if (typeof scope.connection?.admit !== 'function') return
+    const connection = scope.connection
+    const streams = new Set<ServerResponse>()
     const disposers: Array<() => void> = []
-    const writeAsset = async (req: any, res: any, file: string): Promise<void> => {
+    const writeAsset = async (res: ServerResponse, file: string): Promise<void> => {
       const type = ASSET_TYPES[extname(file)]
       if (type === undefined) {
         res.writeHead(404)
@@ -184,7 +157,7 @@ export function apply(ctx: any): void {
         // 其余资源用 no-store 而非 no-cache：后者只要求"重新验证"，而这里没有
         // ETag/Last-Modified 可供验证，浏览器仍会复用旧副本——实测导致主界面跑着
         // 旧版 skin.js，前端修复看起来完全没生效。
-        const cacheControl = file.startsWith('art/') ? 'public, max-age=86400' : 'no-store'
+        const cacheControl = file.startsWith('art/') ? 'private, max-age=86400' : 'no-store'
         res.writeHead(200, { 'content-type': type, 'cache-control': cacheControl })
         res.end(body)
       } catch {
@@ -196,29 +169,34 @@ export function apply(ctx: any): void {
     disposers.push(scope.webServer.register({
       kind: 'exact',
       path: '/whale-voyage',
-      handler: (req: any, res: any) => {
-        void writeAsset(req, res, 'index.html')
-      },
+      handler: ownerRoute(connection, (_req, res) => writeAsset(res, 'index.html')),
     }))
 
     disposers.push(scope.webServer.register({
       kind: 'prefix',
       path: '/whale-voyage/assets',
-      handler: (req: any, res: any) => {
+      handler: ownerRoute(connection, (req, res) => {
         const raw = new URL(req.url ?? '/', 'http://x').pathname
         const file = raw.replace(/^\/whale-voyage\/assets\/?/, '')
-        void writeAsset(req, res, file)
-      },
+        return writeAsset(res, file)
+      }),
     }))
 
     disposers.push(scope.webServer.register({
       kind: 'exact',
       path: '/whale-voyage/events',
-      handler: (req: any, res: any) => {
+      handler: ownerRoute(connection, (req, res, peer) => {
         const url = new URL(req.url ?? '/', 'http://x')
+        const stop = (): void => { res.end() }
+        streams.add(res)
+        peer.signal.addEventListener('abort', stop, { once: true })
+        res.once('close', () => {
+          streams.delete(res)
+          peer.signal.removeEventListener('abort', stop)
+        })
         res.writeHead(200, {
           'content-type': 'text/event-stream',
-          'cache-control': 'no-cache',
+          'cache-control': 'no-store',
           connection: 'keep-alive',
         })
         if (url.searchParams.has('demo')) {
@@ -226,7 +204,7 @@ export function apply(ctx: any): void {
           return
         }
         liveStream(res)
-      },
+      }),
     }))
 
     /**
@@ -255,9 +233,6 @@ export function apply(ctx: any): void {
       let lastStateEmit = 0
       const timer = setInterval(() => {
         safe(() => {
-          for (const item of ring.drain()) {
-            res.write(`event: ${item.event}\ndata: ${JSON.stringify(item)}\n\n`)
-          }
           const now = Date.now()
           if (now - lastStateEmit >= STATE_EMIT_INTERVAL_MS) {
             lastStateEmit = now
@@ -406,6 +381,8 @@ export function apply(ctx: any): void {
     return () => {
       clearTimeout(demo.timer)
       demo.timer = undefined
+      for (const stream of streams) safe(() => stream.end())
+      streams.clear()
       for (const dispose of disposers) safe(dispose)
     }
   })
