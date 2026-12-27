@@ -3,7 +3,9 @@
 只读订阅型 dsh 插件骨架。用来把一个"有想法但不想从零啃规范"的需求，压到几天内可交付。
 
 ```bash
-npm install
+# 使用 Node.js 24
+npm ci
+npm audit
 npm run build     # tsc，产出 lib/
 npm test          # 17 个用例
 ```

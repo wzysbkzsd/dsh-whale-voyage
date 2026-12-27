@@ -85,9 +85,11 @@ dsh plugin --profile web add /path/to/dsh-whale-voyage-0.0.2.tgz
 git clone https://github.com/wzysbkzsd/dsh-whale-voyage.git
 cd dsh-whale-voyage/plugin
 
-# 安装依赖并构建
-npm install
+# 使用 Node.js 24，按锁文件安装并验证开发依赖
+npm ci
+npm audit
 npm run build
+npm test
 
 # 链接到 dsh（必须带 --profile，否则会报 required option）
 dsh plugin --profile web link .
