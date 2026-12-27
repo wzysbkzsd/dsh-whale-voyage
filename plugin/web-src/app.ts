@@ -260,7 +260,7 @@ function bondPoints(): number {
   const raw = Number(localStorage.getItem(KEY_BOND) ?? '0')
   if (!Number.isFinite(raw) || raw < 0) return 0
   if (raw > BOND_MAX) {
-    localStorage.setItem(KEY_BOND, String(BOND_MAX))
+    if (!isDemo) localStorage.setItem(KEY_BOND, String(BOND_MAX))
     return BOND_MAX
   }
   return raw
@@ -366,7 +366,7 @@ function bindNest(): void {
     petHearts()
     const now = Date.now()
     const capped = petToday() >= PET_DAILY_CAP
-    if (now - lastPetAt > 30_000 && !capped && bondPoints() < BOND_MAX) {
+    if (!isDemo && now - lastPetAt > 30_000 && !capped && bondPoints() < BOND_MAX) {
       lastPetAt = now
       localStorage.setItem(KEY_PET_DAY, `${new Date().toDateString()}|${petToday() + 1}`)
       localStorage.setItem(KEY_BOND, String(Math.min(BOND_MAX, bondPoints() + 1)))

@@ -11,7 +11,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License">
   <img src="https://img.shields.io/badge/tokens-zero-brightgreen.svg" alt="Zero Tokens">
-  <img src="https://img.shields.io/badge/tests-63%2F63-success.svg" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-72%2F72-success.svg" alt="Tests">
   <img src="https://img.shields.io/badge/platform-dsh-orange.svg" alt="Platform">
 </p>
 
@@ -61,13 +61,21 @@ Whale Voyage 在对话区养了一只小鲸鱼。agent 在干活的时候，它�
 
 ## 安装
 
-推荐使用带 Web 访问校验的 **v0.0.2**，并在安装后重启 DSH Web。已验证 DSH 0.2.2-rc.5 的 `web` profile；在此版本中，鲸鱼页面与航行状态仅对登录后的宿主所有者开放。
+**建议 v0.0.1 用户升级至 v0.0.2。** 已在 DeepSeek Harness 0.2.2-rc.5 和 0.3.0-rc.5 的 `web` profile 上验证。请从本仓库的 [GitHub Releases](https://github.com/wzysbkzsd/dsh-whale-voyage/releases) 获取安装包，npm 上的同名项目与本仓库无关。
 
-请从 [GitHub 发布页](https://github.com/wzysbkzsd/dsh-whale-voyage/releases) 下载对应版本的 `.tgz`，不要安装旧版 v0.0.1。若 v0.0.2 安装包尚未发布，可以先按下方步骤从源码安装。npm 上有一个同名的独立项目，请勿混装。
+### v0.0.2 更新和升级
+
+- 页面、静态资源和事件流仅对登录后的宿主所有者开放。共享会话查看者无法读取跨会话的航行状态。宿主不支持访问校验时，插件不会注册 Web 路由或注入皮肤。
+- 实时 SSE 仅发送 `state` 快照，移除原始事件转发。自定义客户端请改为监听 `state`。快照可能包含会话标识和工作目录，请勿对外共享。
+- 修复 DSH 0.3.0-rc.5 登录后加载失败的问题。演示面板中摸鲸鱼不再改变真实羁绊和每日额度。
+
+等当前任务结束后停止 DSH，备份 `$DSH_HOME/whale-voyage/` 和 `$DSH_HOME/profiles/web/`（默认根目录为 `~/.dsh`）。在同一 profile 中安装下载好的本地包，保留原有 v1 存档，无需手工迁移。
 
 ```bash
 dsh plugin --profile web add /path/to/dsh-whale-voyage-0.0.2.tgz
 ```
+
+重启 DSH Web，从宿主的所有者入口登录，检查鲸鱼、相册和航海日志。在未登录的隐私窗口访问同一站点的 `/whale-voyage` 应被拒绝。若插件影响宿主使用，停止 DSH 后执行 `dsh plugin --profile web remove dsh-whale-voyage` 再重启，并保留存档备份。
 
 <details>
 <summary>从源码安装</summary>
@@ -116,7 +124,7 @@ node tools/preflight/src/index.mjs --workspace .
 
 ## 一些设计上的小事
 
-- 明信片不是随机发的——**超过你自己历史时长 70% 的任务**才算"远行"，才会寄明信片。短任务它就捡个贝壳回来。这样不管你任务都是 30 秒还是 30 分钟，体感都是约三成的任务有收获。
+- 明信片不是随机发的——历史样本充足后，以有效任务时长的第 85 百分位为基础调整远行门槛。普通明信片还有每日上限，短任务会带回贝壳。
 - 每张明信片上有**邮戳**——航次序号、日期、改了几个文件、测试过没过。画面可以重复，但记录不会。
 - 支持多会话并行——同时跑两个任务，海里就有两只鲸鱼。它们各干各的，不打架。
 - 摸头有亲密度，摸多了它会从"初识"慢慢变成"同舟"，还会戴围巾、提灯笼。
@@ -127,7 +135,7 @@ node tools/preflight/src/index.mjs --workspace .
 ## 技术栈
 
 - TypeScript，状态机是纯函数（输入事件序列 → 输出状态）
-- 63 个单元测试 + 样本回放 + 混沌测试，全绿
+- 72 项测试，包含访问校验、样本回放与混沌测试
 - 前端零框架，原生 DOM + CSS 动画
 - 美术资源：立绘是 AI 生成后程序切分，明信片是手绘水彩风
 

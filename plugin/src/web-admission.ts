@@ -13,8 +13,8 @@ interface HostConnection {
 export function ownerRoute(
   connection: HostConnection,
   handler: (request: IncomingMessage, response: ServerResponse, peer: OwnerPeer) => void | Promise<void>,
-): (request: IncomingMessage, response: ServerResponse) => void | Promise<void> {
-  return (request, response) => {
+): (request: IncomingMessage, response: ServerResponse, hostPeer?: OwnerPeer) => void | Promise<void> {
+  return (request, response, hostPeer) => {
     const reject = (status: number): void => {
       response.writeHead(status, { 'cache-control': 'no-store' })
       response.end()
@@ -22,7 +22,9 @@ export function ownerRoute(
 
     let admission: ReturnType<HostConnection['admit']>
     try {
-      admission = connection.admit(request)
+      // DSH 0.3 passes the authenticated WebRoute peer as argument 3.
+      // DSH 0.2 calls the handler with two arguments. Keep its admission check.
+      admission = hostPeer === undefined ? connection.admit(request) : { peer: hostPeer }
     } catch {
       reject(503)
       return
@@ -34,7 +36,10 @@ export function ownerRoute(
       return
     }
     const peer = admission?.peer
-    if (!peer?.signal || peer.signal.aborted || peer.principal?.kind !== 'owner') {
+    if (!peer?.signal || peer.signal.aborted !== false
+      || typeof peer.signal.addEventListener !== 'function'
+      || typeof peer.signal.removeEventListener !== 'function'
+      || peer.principal?.kind !== 'owner') {
       reject(403)
       return
     }

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import { apply } from '../src/index.js'
 
-type Handler = (request: { url: string; headers: object }, response: ReturnType<typeof reply>) => unknown
+type Handler = (request: { url: string; headers: object }, response: ReturnType<typeof reply>, hostPeer?: object) => unknown
 function reply() {
   return Object.assign(new EventEmitter(), { writeHead: vi.fn(), end: vi.fn(), write: vi.fn() })
 }
@@ -96,5 +96,41 @@ describe('Whale Voyage host admission', () => {
     mounted.dispose?.()
     expect(mounted.routes.size).toBe(0)
     expect(response.end).toHaveBeenCalledOnce()
+  })
+
+  it('uses the authenticated DSH 0.3 route peer and closes its stream on abort', () => {
+    const admit = vi.fn(() => { throw new Error('legacy admission unavailable') })
+    const mounted = mount({ admit })
+    const lifecycle = new AbortController()
+    const response = reply()
+    mounted.routes.get(routes[2])!({ url: routes[2] + '?demo=view', headers: {} }, response,
+      { principal: { kind: 'owner' }, signal: lifecycle.signal })
+    expect(admit).not.toHaveBeenCalled()
+    expect(response.write).toHaveBeenCalledWith(expect.stringContaining('event: state'))
+    lifecycle.abort()
+    expect(response.end).toHaveBeenCalledOnce()
+    response.emit('close')
+    mounted.dispose?.()
+  })
+
+  it('rejects an unsuitable route peer without falling back to a second identity', () => {
+    const admit = vi.fn(() => ({ peer: { principal: { kind: 'owner' }, signal: new AbortController().signal } }))
+    const mounted = mount({ admit })
+    for (const peer of [
+      { principal: { kind: 'share-viewer' }, signal: new AbortController().signal },
+      { principal: { kind: 'owner' }, signal: AbortSignal.abort() },
+      { principal: { kind: 'owner' }, signal: { aborted: false } },
+      {},
+    ]) {
+      for (const url of routes) {
+        const response = reply()
+        mounted.routes.get(url)!({ url, headers: {} }, response, peer)
+        expect(response.writeHead).toHaveBeenCalledExactlyOnceWith(403, { 'cache-control': 'no-store' })
+        expect(response.write).not.toHaveBeenCalled()
+        expect(response.end).toHaveBeenCalledExactlyOnceWith()
+      }
+    }
+    expect(admit).not.toHaveBeenCalled()
+    mounted.dispose?.()
   })
 })
